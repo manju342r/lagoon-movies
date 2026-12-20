@@ -196,36 +196,46 @@ final class StreamBackend {
     }
 
     static String httpGet(String url, Map<String, String> headers, int connectMs, int readMs, int maxBytes) throws IOException {
-        HttpURLConnection conn = null;
-        try {
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setConnectTimeout(connectMs);
-            conn.setReadTimeout(readMs);
-            conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", BROWSER_UA);
-            conn.setRequestProperty("Accept", "application/json, */*");
-            if (headers != null) {
-                for (Map.Entry<String, String> e : headers.entrySet()) {
-                    if (e.getKey() != null && e.getValue() != null && !e.getValue().isEmpty()) {
-                        conn.setRequestProperty(e.getKey(), e.getValue());
+        String current = url;
+        for (int hop = 0; hop < 5; hop++) {
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(current).openConnection();
+                conn.setConnectTimeout(connectMs);
+                conn.setReadTimeout(readMs);
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("User-Agent", BROWSER_UA);
+                conn.setRequestProperty("Accept", "application/json, */*");
+                if (headers != null) {
+                    for (Map.Entry<String, String> e : headers.entrySet()) {
+                        if (e.getKey() != null && e.getValue() != null && !e.getValue().isEmpty()) {
+                            conn.setRequestProperty(e.getKey(), e.getValue());
+                        }
                     }
                 }
-            }
-            int code = conn.getResponseCode();
-            if (code == 404 || code == 204) return "";
-            if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
-            try (InputStream in = conn.getInputStream()) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int n;
-                while (out.size() < maxBytes && (n = in.read(buf)) > 0) {
-                    out.write(buf, 0, n);
+                int code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null || loc.isEmpty()) throw new IOException("HTTP " + code);
+                    current = new URL(new URL(current), loc).toString();
+                    continue;
                 }
-                return new String(out.toByteArray(), StandardCharsets.UTF_8);
+                if (code == 404 || code == 204) return "";
+                if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+                try (InputStream in = conn.getInputStream()) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while (out.size() < maxBytes && (n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                    }
+                    return new String(out.toByteArray(), StandardCharsets.UTF_8);
+                }
+            } finally {
+                if (conn != null) conn.disconnect();
             }
-        } finally {
-            if (conn != null) conn.disconnect();
         }
+        throw new IOException("Too many redirects");
     }
 
     /** Direct HTTP HLS provider for embed.lemovie.site (sub-second movies & TV with native multi-audio). */

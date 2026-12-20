@@ -1440,16 +1440,40 @@ final class RecommendationEngine {
             double bq = bayesianQuality(m);
             double qNorm = clamp((bq - 5.8) / 3.2, 0.0, 1.0);
             double fresh = freshnessScore(m, nowMs);
-            double langSame = (!seedLang.isEmpty() && seedLang.equalsIgnoreCase(m.effectiveLang())) ? 0.11 : 0.0;
+            String mLang = m.effectiveLang();
             String sameDir = sharedEntity(seed.directors, m.directors);
             String sameActor = sharedEntity(seed.cast, m.cast);
-            double peopleBonus = (!sameDir.isEmpty() ? 0.10 : 0.0) + (!sameActor.isEmpty() ? 0.06 : 0.0);
+            double langAdjust = 0.0;
+            if (!seedLang.isEmpty()) {
+                if (seedLang.equalsIgnoreCase(mLang)) {
+                    langAdjust = 0.26;
+                } else if (!"English".equalsIgnoreCase(seedLang) && sameDir.isEmpty() && sameActor.isEmpty()) {
+                    boolean bothSouth = SOUTH_INDIAN.contains(seedLang) && SOUTH_INDIAN.contains(mLang);
+                    boolean bothIndian = INDIAN.contains(seedLang) && INDIAN.contains(mLang);
+                    langAdjust = bothSouth ? 0.03 : (bothIndian ? -0.05 : -0.16);
+                }
+            }
+            int sharedGenreCount = 0;
+            if (!seed.genres.isEmpty() && !m.genres.isEmpty()) {
+                for (String sg : seed.genres) {
+                    for (String mg : m.genres) {
+                        if (sg.equalsIgnoreCase(mg)) { sharedGenreCount++; break; }
+                    }
+                }
+            }
+            double genreAdjust = 0.0;
+            if (!seed.genres.isEmpty() && !m.genres.isEmpty()) {
+                if (sharedGenreCount >= 2) genreAdjust = 0.22;
+                else if (sharedGenreCount == 1) genreAdjust = 0.14;
+                else if (sameDir.isEmpty() && sameActor.isEmpty()) genreAdjust = -0.18;
+            }
+            double peopleBonus = (!sameDir.isEmpty() ? 0.14 : 0.0) + (!sameActor.isEmpty() ? 0.09 : 0.0);
             double eraBonus = (seed.year > 0 && m.year > 0 && Math.abs(seed.year - m.year) <= 4) ? 0.035 : 0.0;
             boolean gem = isHiddenGem(m);
-            double gemBonus = gem ? 0.085 : 0.0;
+            double gemBonus = gem ? 0.06 : 0.0;
             double blockbusterDamper = (!m.curated && notorietyScore(m) > 420.0 && sameDir.isEmpty() && sameActor.isEmpty()) ? -0.05 : 0.0;
 
-            double total = 0.64 * sim + 0.15 * qNorm + 0.05 * fresh + langSame + peopleBonus + eraBonus + gemBonus + blockbusterDamper;
+            double total = 0.56 * sim + 0.12 * qNorm + 0.04 * fresh + langAdjust + genreAdjust + peopleBonus + eraBonus + gemBonus + blockbusterDamper;
 
             if (model != null && (model.completedKeys.contains(ck) || model.activeWatchKeys.contains(ck))) {
                 total -= 0.34;
