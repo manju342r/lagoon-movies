@@ -10,6 +10,7 @@ const { Web } = require('./web')
 const { Updater } = require('./updater')
 
 const isWin = process.platform === 'win32'
+const isMac = process.platform === 'darwin'
 const devRoot = path.join(__dirname, '..')
 const packaged = app.isPackaged
 const resources = packaged ? process.resourcesPath : null
@@ -80,6 +81,10 @@ function mpvBinary() {
   if (process.env.FREEDOOOM_MPV) return process.env.FREEDOOOM_MPV
   if (packaged) return path.join(mpvDir, isWin ? 'Lagoon Player.exe' : 'mpv')
   if (isWin) return path.join(devRoot, 'vendor', 'mpv-win', 'mpv.exe')
+  if (isMac) {
+    const vendored = path.join(devRoot, 'vendor', 'mpv-mac', 'mpv.app', 'Contents', 'MacOS', 'mpv')
+    if (fs.existsSync(vendored)) return vendored
+  }
   return 'mpv'
 }
 
@@ -454,6 +459,7 @@ function fatal(message) {
 }
 
 app.on('second-instance', () => showLibrary())
+app.on('activate', () => showLibrary())
 app.on('window-all-closed', () => app.quit())
 app.on('before-quit', () => {
   quitting = true
@@ -463,7 +469,15 @@ app.on('before-quit', () => {
 })
 
 app.whenReady().then(() => {
-  Menu.setApplicationMenu(null)
+  if (isMac) {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: 'appMenu' },
+      { role: 'editMenu' },
+      { role: 'windowMenu' }
+    ]))
+  } else {
+    Menu.setApplicationMenu(null)
+  }
   nativeTheme.themeSource = 'dark'
   log(`Lagoon ${app.getVersion()} starting (${process.platform}, packaged=${packaged})`)
   const dataDir = path.join(userData, 'data')

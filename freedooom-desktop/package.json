@@ -10,7 +10,8 @@
     "engine": "bash scripts/engine.sh",
     "start": "npm run engine && env -u ELECTRON_RUN_AS_NODE electron .",
     "linux": "npm run engine && bash scripts/linux.sh",
-    "windows": "npm run engine && bash scripts/windows.sh && node scripts/build-win.js"
+    "windows": "npm run engine && bash scripts/windows.sh && node scripts/build-win.js",
+    "mac": "npm run engine && bash scripts/macos.sh && node scripts/build-mac.js"
   },
   "devDependencies": {
     "electron": "45.7.0",
@@ -37,25 +38,52 @@
         "to": "engine/freedooom-engine.jar"
       },
       {
-        "from": "build/jre",
-        "to": "jre"
-      },
-      {
-        "from": "vendor/mpv-win/mpv.exe",
-        "to": "mpv/Lagoon Player.exe"
-      },
-      {
-        "from": "vendor/mpv-win/d3dcompiler_43.dll",
-        "to": "mpv/d3dcompiler_43.dll"
-      },
-      {
         "from": "build-res/licenses",
         "to": "licenses"
       }
     ],
     "win": {
       "icon": "build-res/icon.ico",
-      "signExecutable": false
+      "signExecutable": false,
+      "extraResources": [
+        {
+          "from": "build/jre",
+          "to": "jre"
+        },
+        {
+          "from": "vendor/mpv-win/mpv.exe",
+          "to": "mpv/Lagoon Player.exe"
+        },
+        {
+          "from": "vendor/mpv-win/d3dcompiler_43.dll",
+          "to": "mpv/d3dcompiler_43.dll"
+        }
+      ]
+    },
+    "mac": {
+      "icon": "build-res/icon.icns",
+      "category": "public.app-category.entertainment",
+      "target": [
+        "dmg"
+      ],
+      "extraResources": [
+        {
+          "from": "build/jre-mac",
+          "to": "jre"
+        },
+        {
+          "from": "vendor/mpv-mac/mpv.app/Contents/MacOS/mpv",
+          "to": "mpv/mpv"
+        },
+        {
+          "from": "vendor/mpv-mac/mpv.app/Contents/MacOS/lib",
+          "to": "mpv/lib"
+        }
+      ]
+    },
+    "dmg": {
+      "artifactName": "Lagoon-Movies-${arch}.dmg",
+      "title": "Lagoon Movies"
     },
     "nsis": {
       "artifactName": "Lagoon-Setup.exe",
