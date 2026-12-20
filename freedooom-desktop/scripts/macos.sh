@@ -45,7 +45,7 @@ if [[ ! -x build/jre-mac/bin/java ]]; then
   rm -rf build/jre-mac
   "$JDK_HOME/bin/jlink" \
     --module-path "$JDK_HOME/jmods" \
-    --add-modules java.base,java.logging,java.net.http,jdk.httpserver,jdk.crypto.ec,jdk.charsets,jdk.unsupported \
+    --add-modules java.base,java.logging,java.net.http,java.xml,jdk.httpserver,jdk.crypto.ec,jdk.charsets,jdk.unsupported \
     --no-header-files --no-man-pages --strip-debug --compress=zip-6 \
     --output build/jre-mac
 fi

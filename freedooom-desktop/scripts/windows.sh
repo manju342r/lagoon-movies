@@ -15,6 +15,6 @@ fetch mpv-win.7z 'https://github.com/shinchiro/mpv-winbuild-cmake/releases/downl
 bsdtar -xf vendor/dl/mpv-win.7z -C vendor/mpv-win mpv.exe d3dcompiler_43.dll
 bsdtar -xf vendor/dl/jdk-win.zip -C vendor/jdk-win '*/jmods/*' '*/release'
 if [[ ! -f build/jre/bin/java.exe ]]; then
-  jlink --module-path vendor/jdk-win/jdk-21.0.13.1+2/jmods --add-modules java.base,java.logging,java.net.http,jdk.httpserver,jdk.crypto.ec,jdk.charsets,jdk.unsupported \
+  jlink --module-path vendor/jdk-win/jdk-21.0.13.1+2/jmods --add-modules java.base,java.logging,java.net.http,java.xml,jdk.httpserver,jdk.crypto.ec,jdk.charsets,jdk.unsupported \
     --no-header-files --no-man-pages --strip-debug --compress=zip-6 --output build/jre
 fi
