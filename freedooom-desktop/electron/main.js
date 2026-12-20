@@ -79,7 +79,11 @@ async function flushPrefs() {
 
 function mpvBinary() {
   if (process.env.FREEDOOOM_MPV) return process.env.FREEDOOOM_MPV
-  if (packaged) return path.join(mpvDir, isWin ? 'Lagoon Player.exe' : 'mpv')
+  if (packaged) {
+    if (isWin) return path.join(mpvDir, 'Lagoon Player.exe')
+    if (isMac) return path.join(mpvDir, 'mpv.app', 'Contents', 'MacOS', 'mpv')
+    return path.join(mpvDir, 'mpv')
+  }
   if (isWin) return path.join(devRoot, 'vendor', 'mpv-win', 'mpv.exe')
   if (isMac) {
     const vendored = path.join(devRoot, 'vendor', 'mpv-mac', 'mpv.app', 'Contents', 'MacOS', 'mpv')

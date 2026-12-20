@@ -72,12 +72,8 @@
           "to": "jre"
         },
         {
-          "from": "vendor/mpv-mac/mpv.app/Contents/MacOS/mpv",
-          "to": "mpv/mpv"
-        },
-        {
-          "from": "vendor/mpv-mac/mpv.app/Contents/MacOS/lib",
-          "to": "mpv/lib"
+          "from": "vendor/mpv-mac/mpv.app",
+          "to": "mpv/mpv.app"
         }
       ]
     },
