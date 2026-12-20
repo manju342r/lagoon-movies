@@ -1263,17 +1263,76 @@ function select(name){
  if(name==='Providers')return directory(p)
  if(name==='Search'){
   const q=el(p,'input');q.type='search';q.placeholder='Search movies, shows & anime';q.setAttribute('aria-label',q.placeholder)
-  const status=el(p,'div','','meta'),grid=el(p,'div','','grid')
+  const status=el(p,'div','','meta'),grid=el(p,'div','','grid'),relHost=el(p,'div','','similar-host')
   status.setAttribute('role','status')
   function suggestions(){
    status.textContent='Popular searches'
+   relHost.replaceChildren()
    films.slice(0,12).forEach(m=>poster(grid,m))
+  }
+  function loadSearchRelated(seed,shownItems,key){
+   if(!seed||epoch!==key)return
+   const stype=mediaType(seed)
+   const simdb=getImdb(seed),sid=getTmdb(seed)
+   let relRefresh=0
+   const baseExcl=shownItems.slice(0,24).map(x=>getImdb(x)||getTmdb(x)||canonicalId(x)).filter(Boolean)
+   const relExcl=[...baseExcl]
+   const fetchRel=(isRefresh=false)=>{
+    const sq=new URLSearchParams({type:stype,title:seed.name||'',sections:'1',limit:'14',refresh:String(relRefresh)})
+    if(simdb)sq.set('imdb',simdb)
+    if(sid)sq.set('id',sid)
+    const gList=Array.isArray(seed.genres)?seed.genres:(Array.isArray(seed.genre)?seed.genre:[])
+    if(gList.length)sq.set('genres',gList.slice(0,4).join(','))
+    const yr=String(seed.releaseInfo||seed.year||'').slice(0,4)
+    if(yr)sq.set('year',yr)
+    if(seed.lang)sq.set('lang',seed.lang)
+    const excl=[...new Set(relExcl)].slice(-56)
+    if(excl.length)sq.set('exclude',excl.join(','))
+    return get('/similar?'+sq,6500).then(res=>{
+     if(epoch!==key||!res)return
+     const simItems=Array.isArray(res)?res:(Array.isArray(res.similar)?res.similar:[])
+     const expItems=Array.isArray(res)?[]:(Array.isArray(res.explore)?res.explore:[])
+     const expTitle=(!Array.isArray(res)&&res.exploreTitle)?res.exploreTitle:'More to explore'
+     if(!simItems.length&&!expItems.length)return
+     relHost.replaceChildren()
+     const group=el(relHost,'div','','similar-group')
+     const head=el(group,'div','','similar-head')
+     el(head,'h2','Related to '+seed.name)
+     const refreshBtn=button(head,'Fresh picks',()=>{
+      if(refreshBtn.getAttribute('aria-busy')==='true')return
+      refreshBtn.setAttribute('aria-busy','true')
+      refreshBtn.textContent='Finding…'
+      relRefresh++
+      fetchRel(true).finally(()=>{
+       if(refreshBtn.isConnected){refreshBtn.removeAttribute('aria-busy');refreshBtn.textContent='Fresh picks'}
+      })
+     },'sim-refresh')
+     const strip=el(group,'div','','strip')
+     simItems.slice(0,14).forEach(item=>{
+      poster(strip,item,item._badge||'')
+      const k=getImdb(item)||getTmdb(item)||canonicalId(item)
+      if(k&&!relExcl.includes(k))relExcl.push(k)
+     })
+     if(expItems.length){
+      const sub=el(relHost,'div','','similar-sub')
+      el(sub,'h2',expTitle)
+      const expStrip=el(sub,'div','','strip')
+      expItems.slice(0,14).forEach(item=>{
+       poster(expStrip,item,item._badge||'')
+       const k=getImdb(item)||getTmdb(item)||canonicalId(item)
+       if(k&&!relExcl.includes(k))relExcl.push(k)
+      })
+     }
+     if(isRefresh)(strip.firstChild||refreshBtn)?.focus({preventScroll:true})
+    }).catch(()=>{})
+   }
+   fetchRel(false)
   }
   suggestions()
   let timer
   q.oninput=()=>{
    clearTimeout(timer);const key=++epoch,v=q.value.trim()
-   grid.replaceChildren();status.textContent=v?'Searching…':''
+   grid.replaceChildren();relHost.replaceChildren();status.textContent=v?'Searching…':''
    if(!v){suggestions();return}
    const local=[...direct,...films,...starterShows,...starterAnime].filter(m=>m.name.toLowerCase().includes(v.toLowerCase()))
    // Both films share the same Cinemeta record. Keep Part 2 independently selectable.
@@ -1281,8 +1340,8 @@ function select(name){
     local.push({id:'tt1954470',imdb_id:'tt1954470',edition:'part2',type:'movie',
      name:'Gangs of Wasseypur: Part 2',releaseInfo:'2012',lang:'Hindi',runtime:'159 min'})
    }
-   const seen=new Set()
-   for(const m of local){if(!hasMovieKey(seen,m)){addMovieKey(seen,m);poster(grid,m,mediaType(m)==='series'?('Series · '+(m.releaseInfo||'')):'')}}
+   const seen=new Set(),shown=[]
+   for(const m of local){if(!hasMovieKey(seen,m)){addMovieKey(seen,m);shown.push(m);poster(grid,m,mediaType(m)==='series'?('Series · '+(m.releaseInfo||'')):'')}}
    timer=setTimeout(async()=>{
     const encoded=encodeURIComponent(v)
     const [mRes,sRes]=await Promise.allSettled([
@@ -1292,16 +1351,24 @@ function select(name){
     if(epoch!==key)return
     if(mRes.status==='rejected'&&sRes.status==='rejected'){
      status.textContent='Search offline · showing saved catalog only'
+     if(shown.length&&v.length>=2){
+      sendRecEvent('search',shown[0]);recDirty=true;recFeed=null
+      loadSearchRelated(shown[0],shown,key)
+     }
      return
     }
     const found=[...(mRes.status==='fulfilled'?mRes.value:[]),...(sRes.status==='fulfilled'?sRes.value:[])]
     for(const m of found){
      if(!hasMovieKey(seen,m)){
-      addMovieKey(seen,m)
+      addMovieKey(seen,m);shown.push(m)
       poster(grid,m,mediaType(m)==='series'?('Series'+(m.releaseInfo?' · '+m.releaseInfo:'')):'')
      }
     }
     status.textContent=grid.childElementCount?'':'No matches. Try another title.'
+    if(shown.length&&v.length>=2){
+     sendRecEvent('search',shown[0]);recDirty=true;recFeed=null
+     loadSearchRelated(shown[0],shown,key)
+    }
    },320)
   }
   q.onkeydown=e=>{if(e.key==='Enter'&&grid.firstChild)grid.firstChild.focus()}

@@ -274,6 +274,7 @@ final class RecommendationEngine {
         final Set<String> completedKeys;
         final Set<String> activeWatchKeys;
         final List<MediaItem> topPositiveSeeds;
+        final List<MediaItem> searchSeeds;
         final String preferredLanguage;
         final Map<String, Map<String, Double>> featureCache;
         final Map<String, Integer> vocab;
@@ -302,6 +303,21 @@ final class RecommendationEngine {
                      Map<String, Map<String, Double>> featureCache,
                      Map<String, Integer> vocab, double[] weightsDense, double[] centroidDense,
                      Map<String, SparseVec> sparseCache) {
+            this(weights, bias, tasteCentroid, langAffinity, genreAffinity, peopleAffinity, idf,
+                personalizationAlpha, positiveCount, negativeCount, dismissedKeys, completedKeys,
+                activeWatchKeys, topPositiveSeeds, Collections.emptyList(), preferredLanguage,
+                featureCache, vocab, weightsDense, centroidDense, sparseCache);
+        }
+
+        TrainedModel(Map<String, Double> weights, double bias, Map<String, Double> tasteCentroid,
+                     Map<String, Double> langAffinity, Map<String, Double> genreAffinity,
+                     Map<String, Double> peopleAffinity, Map<String, Double> idf,
+                     double personalizationAlpha, int positiveCount, int negativeCount,
+                     Set<String> dismissedKeys, Set<String> completedKeys, Set<String> activeWatchKeys,
+                     List<MediaItem> topPositiveSeeds, List<MediaItem> searchSeeds, String preferredLanguage,
+                     Map<String, Map<String, Double>> featureCache,
+                     Map<String, Integer> vocab, double[] weightsDense, double[] centroidDense,
+                     Map<String, SparseVec> sparseCache) {
             this.weights = weights;
             this.bias = bias;
             this.tasteCentroid = tasteCentroid;
@@ -316,6 +332,7 @@ final class RecommendationEngine {
             this.completedKeys = completedKeys;
             this.activeWatchKeys = activeWatchKeys;
             this.topPositiveSeeds = topPositiveSeeds;
+            this.searchSeeds = searchSeeds != null ? searchSeeds : Collections.emptyList();
             this.preferredLanguage = preferredLanguage;
             this.featureCache = featureCache != null ? featureCache : new HashMap<>();
             this.vocab = vocab;
@@ -1060,6 +1077,7 @@ final class RecommendationEngine {
         int posCount = 0;
         int negCount = 0;
         double effectiveInteractions = 0.0;
+        List<SeedEntry> searchSeedEntries = new ArrayList<>();
 
         for (Map.Entry<String, UserSignal> e : mergedSignals.entrySet()) {
             UserSignal sig = e.getValue();
@@ -1085,6 +1103,9 @@ final class RecommendationEngine {
                 examples.add(new TrainExample(svec, targetP, sampleWeight));
                 addScaled(centroid, feat, sig.label * sampleWeight);
                 positiveSeeds.add(new SeedEntry(item, sig.label * sampleWeight, sig.timestampMs));
+                if ("search".equals(sig.source)) {
+                    searchSeedEntries.add(new SeedEntry(item, sig.label * sampleWeight, sig.timestampMs));
+                }
 
                 String l = item.effectiveLang();
                 if (!l.isEmpty()) langAff.put(l, langAff.getOrDefault(l, 0.0) + sig.label * sampleWeight);
@@ -1206,11 +1227,17 @@ final class RecommendationEngine {
             if (se.score >= 0.28) topSeeds.add(se.item);
             if (topSeeds.size() >= 4) break;
         }
+        searchSeedEntries.sort((a, b) -> Long.compare(b.ts, a.ts));
+        List<MediaItem> recentSearchSeeds = new ArrayList<>();
+        for (SeedEntry se : searchSeedEntries) {
+            recentSearchSeeds.add(se.item);
+            if (recentSearchSeeds.size() >= 3) break;
+        }
 
         double alpha = clamp(effectiveInteractions / 4.2, 0.0, 1.0);
         return new TrainedModel(
             weights, bias, normCentroid, langAff, genreAff, peopleAff, idf,
-            alpha, posCount, negCount, dismissed, completed, activeWatch, topSeeds,
+            alpha, posCount, negCount, dismissed, completed, activeWatch, topSeeds, recentSearchSeeds,
             cleanPref != null ? cleanPref : "Original", featureCache,
             vocab, weightsDense, centroidDense, sparseCache
         );
@@ -1670,14 +1697,37 @@ final class RecommendationEngine {
         }
 
         // 4. "Because you watched <Title>" — dynamic item-item ML similarity rail from user's top seed!
+        String watchedSeedKey = "";
         if (!model.topPositiveSeeds.isEmpty()) {
             MediaItem seed = model.topPositiveSeeds.get(0);
+            watchedSeedKey = seed.canonicalKey();
             List<ScoredItem> sim = similarTo(seed, cleanPool, model, nowMs, 16, shownOnHome, null, 0);
             if (sim.size() >= 4) {
                 rails.add(new Rail("because_watched", "Because you watched " + seed.name,
                     "Matched by genre, cast, director & cinema style", seed.type, sim));
                 for (int i = 0; i < Math.min(10, sim.size()); i++) {
                     shownOnHome.add(sim.get(i).item.canonicalKey());
+                }
+            }
+        }
+
+        // 4b. "Because you searched <Title>" — surfaces related titles for recent searches!
+        if (!model.searchSeeds.isEmpty()) {
+            MediaItem searchSeed = null;
+            for (MediaItem cand : model.searchSeeds) {
+                if (!cand.canonicalKey().equals(watchedSeedKey)) {
+                    searchSeed = cand;
+                    break;
+                }
+            }
+            if (searchSeed != null) {
+                List<ScoredItem> sim = similarTo(searchSeed, cleanPool, model, nowMs, 16, shownOnHome, null, 0);
+                if (sim.size() >= 4) {
+                    rails.add(new Rail("because_searched", "Because you searched " + searchSeed.name,
+                        "Related picks tuned to your recent search", searchSeed.type, sim));
+                    for (int i = 0; i < Math.min(10, sim.size()); i++) {
+                        shownOnHome.add(sim.get(i).item.canonicalKey());
+                    }
                 }
             }
         }
@@ -1878,6 +1928,8 @@ final class RecommendationEngine {
                     out.add(new UserSignal(id, imdb, tmdb, type, 0.85, 1.0, ts, "save", snap));
                 } else if ("detail".equals(action)) {
                     out.add(new UserSignal(id, imdb, tmdb, type, 0.20, 0.45, ts, "detail", snap));
+                } else if ("search".equals(action)) {
+                    out.add(new UserSignal(id, imdb, tmdb, type, 0.42, 0.65, ts, "search", snap));
                 } else if ("play".equals(action)) {
                     out.add(new UserSignal(id, imdb, tmdb, type, 0.45, 0.70, ts, "watch", snap));
                 }

@@ -586,11 +586,25 @@ final class CatalogRecommender {
                 toFetch.add(u);
             }
         }
-        if (toFetch.isEmpty()) return false;
+        String seedLang = seed.effectiveLang();
+        boolean fetchRegional = "movie".equals(mediaType) && !seedLang.isEmpty() && WIKIDATA_LANG_QID.containsKey(seedLang);
+        if (fetchRegional) {
+            String regKey = "wikidata:" + seedLang;
+            Long lastReg = discoveryUrlFetchedAt.get(regKey);
+            if (lastReg == null || (nowMs - lastReg) >= DISCOVERY_URL_TTL_MS) {
+                discoveryUrlFetchedAt.put(regKey, nowMs);
+            } else {
+                fetchRegional = false;
+            }
+        }
+        if (toFetch.isEmpty() && !fetchRegional) return false;
 
-        List<Future<List<RecommendationEngine.MediaItem>>> futures = new ArrayList<>(toFetch.size());
+        List<Future<List<RecommendationEngine.MediaItem>>> futures = new ArrayList<>(toFetch.size() + (fetchRegional ? 1 : 0));
         for (String u : toFetch) {
             futures.add(FETCH_POOL.submit(() -> fetchCinemetaCatalog(u, mediaType, "discover")));
+        }
+        if (fetchRegional) {
+            futures.add(FETCH_POOL.submit(() -> fetchWikidataRegionalReleases(seedLang, nowMs)));
         }
 
         int added = 0;
